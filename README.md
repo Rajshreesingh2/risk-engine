@@ -85,7 +85,17 @@ How it is wired:
 - Terminal additions: Reprice now, Start/Pause feed, Reset simulation, scenario grid and named stress tests (independent binomial tree), queue depth and high-water mark, last successful repricing time, pricing and market-data versions, stale-risk reasons, repricing-to-published latency, convergence chart for pricing jobs.
 - Numerical validation of price and Greeks (bump convergence, standard errors, Black-Scholes check, a finding about the default bump): `docs/VALIDATION.md`.
 - API: `docs/API.md`. Benchmark method: `docs/BENCHMARKS.md` and `scripts/benchmark.py` (no performance claims are made from the development VM).
-- Tests: `ctest --test-dir build` (C++ incl. thread-cap and worst-case memory tests); `python3 -m unittest backend.tests.test_units backend.tests.test_stack backend.tests.test_security backend.tests.test_transactions backend.tests.test_telemetry`; `cd web && npm test`; browser tests `python3 -m unittest web.e2e.test_browser` (needs `pip install playwright && playwright install chromium` and a built `web/dist`).
+- Tests: `ctest --test-dir build` (C++ incl. thread-cap and worst-case memory tests); `python3 -m unittest backend.tests.test_units backend.tests.test_stack backend.tests.test_security backend.tests.test_transactions backend.tests.test_telemetry backend.tests.test_live_feed`; `cd web && npm test`; browser tests `python3 -m unittest web.e2e.test_browser` (needs `pip install playwright && playwright install chromium` and a built `web/dist`).
+
+## Live BTC/ETH prices (optional)
+
+By default the engine is fed by a simulator. `scripts/live_feed.py` feeds it real trades from a public exchange
+websocket instead (Binance or Coinbase, no account or key). Details and limits: [docs/LIVE_DATA.md](docs/LIVE_DATA.md).
+
+```bash
+python3 -m backend --no-sim --port 8080 &          # backend without the simulator
+python3 scripts/live_feed.py --asset btc --rebase 40   # real BTC trades, scaled so the default book (strike 40) is at the money
+```
 
 ## Memory budget
 
