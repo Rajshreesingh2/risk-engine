@@ -216,3 +216,4 @@ reach the boundary, so the fit there is extrapolating and the first date finds n
 
 Website limits: the backend has no login and refuses to listen beyond localhost; the simulated feed is not market data;
 the website, the CI `web` job and ARM runs have not been run on GitHub; screenshot numbers come from a shared 2-CPU VM.
+[![ci](https://github.com/Rajshreesingh2/risk-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/Rajshreesingh2/risk-engine/actions/workflows/ci.yml)
