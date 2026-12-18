@@ -10,12 +10,13 @@ import { int, millis, num, pct } from "../lib/format";
 import { seriesOf } from "../lib/series";
 
 export default function LiveMarket() {
-  const { history } = useLive();
+  const { history, status } = useLive();
+  const external = status?.source.kind === "external";
   const [win, setWin] = useState(300);
   const { xs, data } = seriesOf(history, ["spot", "vol", "rate"], win);
   return (
     <>
-      <PageHead title="Live market">What the engine is receiving and pricing from. The feed is simulated; nothing here comes from an exchange.</PageHead>
+      <PageHead title="Live market">{external ? "What the engine is receiving and pricing from. This backend did not start the simulator, so the feed is whatever program is sending to the engine. With scripts/live_feed.py the spot is a real traded price; the volatility is an estimate and the rate is a constant that program was given." : "What the engine is receiving and pricing from. The feed is simulated; nothing here comes from an exchange."}</PageHead>
       <LiveGate>
         {(e, s) => (
           <>
@@ -36,7 +37,7 @@ export default function LiveMarket() {
               <Section title="Risk-free rate"><LineChart xs={xs} series={[{ name: "Rate", color: "var(--series-3)", data: data[2].map((v) => (v === null ? null : v * 100)) }]} height={160} yFormat={(v) => `${num(v, 2)}%`} ariaLabel="Risk-free rate" legend={false} step /></Section>
             </div>
             <Section title="Market state" note="What the feed carries">
-              <p className="note-text">Each update is one full snapshot: sequence number, spot, volatility and rate. There is no order book, so there is no bid or ask to show; the spot is a single simulated price. Both feeds carry the same numbered updates and the engine uses whichever copy arrives first.</p>
+              <p className="note-text">Each update is one full snapshot: sequence number, spot, volatility and rate. There is no order book, so there is no bid or ask to show; the spot is a single price, simulated or taken from the external feed. Both feeds carry the same numbered updates and the engine uses whichever copy arrives first.</p>
               <table style={{ marginTop: 12 }}>
                 <thead><tr><th>Counter</th><th className="n">Value</th><th>Meaning</th></tr></thead>
                 <tbody>

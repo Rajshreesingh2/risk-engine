@@ -61,6 +61,25 @@ class Volatility(unittest.TestCase):
         now = self.feed(est, 0.8, 7200)
         self.assertAlmostEqual(est.value(now), 0.8, delta=0.08)
 
+    def test_many_trades_per_second_still_measures_one_second_returns(self):
+        # A busy market: 50 trades a second.  Volatility of the one-second move must still be what was put in.
+        est = lf.VolEstimator(initial=0.6, halflife_s=3600, warmup=120, refresh_s=1)
+        rng, price, sigma = random.Random(9), 100.0, 0.8
+        per_trade = sigma / math.sqrt(lf.SECONDS_PER_YEAR) / math.sqrt(50)
+        for s in range(7200):
+            for k in range(50):
+                price *= math.exp(rng.gauss(0, per_trade))
+                est.on_price(price, 1000.0 + s + k / 50)
+        self.assertAlmostEqual(est.value(1000.0 + 7200), sigma, delta=0.08)
+
+    def test_quiet_seconds_count_as_no_movement(self):
+        est = lf.VolEstimator(initial=0.6, halflife_s=600, warmup=5, refresh_s=1)
+        est.on_price(100.0, 1000.5)
+        est.on_price(101.0, 1001.5)
+        est.on_price(101.0, 1002.5)
+        est.on_price(101.0, 1050.5)                           # 47 quiet seconds
+        self.assertGreaterEqual(est.n, 45)
+
     def test_uses_the_initial_value_until_warm(self):
         est = lf.VolEstimator(initial=0.5, warmup=120, refresh_s=1)
         now = self.feed(est, 1.5, 60)

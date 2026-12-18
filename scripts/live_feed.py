@@ -86,39 +86,46 @@ def subscribe_message(source: str, symbol: str):
 # ---- volatility ---------------------------------------------------------------------------------------------
 
 class VolEstimator:
-    """EWMA of squared one-second log returns, annualised.  Published value changes at most once per refresh."""
+    """EWMA of squared one-second log returns, annualised.  Published value changes at most once per refresh.
+
+    A one-second return is last price of this second over last price of the previous second.  (Comparing
+    consecutive trades instead would measure milliseconds of movement and badly understate volatility.)
+    """
 
     def __init__(self, initial=0.6, halflife_s=600.0, warmup=120, refresh_s=60.0, lo=0.05, hi=3.0):
         self.initial, self.warmup, self.refresh_s, self.lo, self.hi = initial, warmup, refresh_s, lo, hi
         self.decay = 0.5 ** (1.0 / halflife_s)
-        self.var = None                       # per-second variance
+        self.num = self.den = 0.0             # weighted sum of squared returns and of weights
         self.n = 0
-        self.last_price = None
-        self.last_second = None
+        self.prev_close = None                # last price of the last completed second
+        self.cur_last = None                  # latest price in the current second
+        self.cur_second = None
         self.published = round(initial, 2)
         self.published_at = None
 
+    def _add(self, ret: float) -> None:
+        self.num = self.decay * self.num + ret * ret      # weights sum to den, so early samples are not over- or under-weighted
+        self.den = self.decay * self.den + 1.0
+        self.n += 1
+
     def on_price(self, price: float, now: float) -> None:
         sec = math.floor(now)
-        if self.last_second is None:
-            self.last_second, self.last_price = sec, price
+        if self.cur_second is None:
+            self.cur_second, self.cur_last = sec, price
             return
-        if sec <= self.last_second:
-            self.last_price = price           # still inside the same second: keep the latest price
-            return
-        # Close the seconds that have passed.  A quiet second has return 0, which is what happened.
-        r = math.log(price / self.last_price)
-        gap = sec - self.last_second
-        for i in range(min(gap, 3600)):
-            ret = r if i == gap - 1 else 0.0
-            self.var = ret * ret if self.var is None else self.decay * self.var + (1 - self.decay) * ret * ret
-            self.n += 1
-        self.last_second, self.last_price = sec, price
+        if sec > self.cur_second:                          # the current second is over: its close is cur_last
+            if self.prev_close is not None:
+                self._add(math.log(self.cur_last / self.prev_close))
+            self.prev_close = self.cur_last
+            for _ in range(min(sec - self.cur_second - 1, 3600)):   # seconds with no trade: price did not move
+                self._add(0.0)
+            self.cur_second = sec
+        self.cur_last = price
 
     def value(self, now: float) -> float:
         if self.published_at is None or now - self.published_at >= self.refresh_s:
-            if self.var is not None and self.n >= self.warmup:
-                v = math.sqrt(self.var * SECONDS_PER_YEAR)
+            if self.n >= self.warmup:
+                v = math.sqrt(self.num / self.den * SECONDS_PER_YEAR)
                 self.published = round(min(self.hi, max(self.lo, v)), 2)
             self.published_at = now
         return self.published

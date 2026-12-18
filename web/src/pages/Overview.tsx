@@ -7,7 +7,8 @@ import { clock, int, micros, millis, num, pct, signed, tone } from "../lib/forma
 import { seriesOf } from "../lib/series";
 
 export default function Overview() {
-  const { history } = useLive();
+  const { history, status } = useLive();
+  const external = status?.source.kind === "external";
   const { xs, data } = seriesOf(history, ["price", "spot"], 300);
   return (
     <>
@@ -59,7 +60,7 @@ export default function Overview() {
                 <div className="grid cols-2">
                   <div><div className="chart-title">Portfolio value</div><div className="chart-sub">Published risk, including the fast delta-gamma updates between repricings</div>
                     <LineChart xs={xs} series={[{ name: "Portfolio value", color: "var(--series-1)", data: data[0] }]} yFormat={(v) => num(v, 2)} ariaLabel="Portfolio value over the last five minutes" legend={false} /></div>
-                  <div><div className="chart-title">Spot</div><div className="chart-sub">Simulated market data arriving over UDP multicast</div>
+                  <div><div className="chart-title">Spot</div><div className="chart-sub">{external ? "Market data from an external feed, arriving over UDP multicast" : "Simulated market data arriving over UDP multicast"}</div>
                     <LineChart xs={xs} series={[{ name: "Spot", color: "var(--series-2)", data: data[1] }]} yFormat={(v) => num(v, 2)} ariaLabel="Spot over the last five minutes" legend={false} step /></div>
                 </div>
               </Section>
