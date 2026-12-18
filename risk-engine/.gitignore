@@ -1,0 +1,5 @@
+build*/
+*.bin
+*.log
+web/node_modules/
+__pycache__/

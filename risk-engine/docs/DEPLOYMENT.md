@@ -1,0 +1,69 @@
+# Deployment
+
+**Status: not deployed.** This repository was built in a sandbox with no hosting account and no outbound access beyond package registries and GitHub, so no public URL exists. Everything below is configuration and steps for you to run. Nothing here has been executed against a real host, and the Docker image has not been built. Treat the first deploy as a test and use the checklist at the end.
+
+## Architecture
+
+```
+browser --HTTPS--> reverse proxy / platform (TLS, HTTP/2, compression)
+                       |  plain HTTP, private network
+                       v
+               python3 -m backend  (stdlib server, port 8080)
+                 |  serves web/dist, REST, SSE (/api/stream), /healthz, /readyz
+                 |  spawns and supervises:
+                 +-- build/sim     (simulated UDP multicast A/B feeds, loopback only)
+                 +-- build/engine  (receiver, fast path, repricer, telemetry)  --Unix socket--> backend
+                 +-- build/price   (short-lived jobs: price, sensitivity, scenario)
+```
+
+One container holds everything. The engine's shared memory and multicast stay inside it and are never exposed to the browser. TLS is terminated by the proxy or platform, not by the Python server. The server is single-instance by design (the engine is a stateful child process): run one replica.
+
+## What the server enforces when it is reachable from outside
+
+It refuses to start (exit code 2) if the listen address is not loopback and any of these is missing: `RISK_ADMIN_TOKEN` (16+ characters) or `RISK_ALLOWED_HOSTS` (the public host name). See `docs/SECURITY.md`.
+
+| Variable | Meaning |
+|---|---|
+| `RISK_HOST` | Listen address (IP). Container image sets `0.0.0.0`. |
+| `PORT` / `RISK_PORT` | Port (default 8080). |
+| `RISK_ADMIN_TOKEN` | Admin secret. Visitors without it are read-only viewers. |
+| `RISK_ALLOWED_HOSTS` | Comma-separated public host names accepted in the Host header. |
+| `RISK_TRUST_PROXY` | `1` behind a proxy so rate limits use `X-Forwarded-For`. Only set it when a proxy you control sets that header. |
+| `RISK_PUBLIC_SIM` | `1` lets viewers drive the simulator too (default: admin only). |
+| `RISK_LOG` | `off` silences the JSON access log (stderr). |
+
+## Option A: any VPS with Docker (recommended: you control multicast and CPU)
+
+1. Point a DNS A record for your domain at the VPS. Open ports 80 and 443.
+2. `cd deploy && printf 'DOMAIN=risk.example.com\nADMIN_TOKEN=%s\nACME_EMAIL=you@example.com\n' "$(openssl rand -base64 24)" > .env`
+3. `docker compose up -d --build`
+4. Caddy obtains a certificate automatically. Visit `https://risk.example.com`.
+
+## Option B: Render
+
+Create a Blueprint from `deploy/render.yaml`. Set `RISK_ALLOWED_HOSTS` to the service's host name. Copy the generated `RISK_ADMIN_TOKEN` from the dashboard. Render sets `PORT`, terminates HTTPS and uses `/healthz` as the health check.
+
+## Option C: Fly.io
+
+`fly launch --no-deploy --copy-config --config deploy/fly.toml`, then `fly secrets set RISK_ADMIN_TOKEN=... RISK_ALLOWED_HOSTS=<app>.fly.dev`, then `fly deploy`. Use one machine.
+
+## Known risks to check on the first deploy
+
+- **Multicast inside a container.** The simulator and engine talk over UDP multicast on loopback. This works on a normal Linux host; some sandboxed runtimes disable multicast on `lo`. If `/readyz` stays 503 with the engine "waiting for market data", this is the first suspect. Check `docker logs`.
+- **Cheap shared CPUs.** The engine runs a feed receiver, a fast path, a repricer and a telemetry thread, plus pricing jobs. On one vCPU everything works but latency numbers are not representative and jobs slow the live engine.
+- **Server-sent events** need the proxy not to buffer or compress `/api/stream`. The included Caddyfile handles this. For nginx use `proxy_buffering off;` for that path.
+- **Memory.** The default engine memory budget is 2 GiB; the compose file limits the container to 1.5 GiB, so lower the engine's budget in Configuration (or raise the container limit) or the engine will refuse to start.
+
+## Post-deploy checklist (do all of these before calling it live)
+
+1. `curl -i https://DOMAIN/healthz` returns 200; `/readyz` returns 200 once the engine is connected.
+2. Open the URL in a private window: you should be a Viewer and see live numbers change.
+3. Click Reprice now: the "Manual repricings" counter on the Overview increases.
+4. As a viewer, confirm Configuration is read-only; `curl -X PUT https://DOMAIN/api/config` returns 401 or 403.
+5. Sign in with the token; stop and start the engine; confirm the pages show an honest empty state and recover.
+6. Hit `/api/price` with huge path counts as a viewer: it must be refused with a clear limit message.
+7. `curl -H 'Host: other.example' http://SERVER_IP:8080/api/status` must be rejected.
+8. Run the Playwright suite against your own stack if you wish: it starts its own local servers (`python3 -m unittest web.e2e.test_browser`); it does not test your remote deployment.
+9. Record a short screen capture and take screenshots of the deployed pages.
+
+Only after step 9 is the deployment verified. Until then it is configuration, not a running service.

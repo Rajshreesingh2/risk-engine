@@ -1,0 +1,13 @@
+# Render blueprint (Docker web service). Render terminates HTTPS and sets $PORT.
+# Not deployed from the environment that produced this repository.
+services:
+  - type: web
+    name: risk-engine
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    plan: starter
+    envVars:
+      - { key: RISK_ADMIN_TOKEN, generateValue: true }
+      - { key: RISK_ALLOWED_HOSTS, sync: false }   # set to your service host name, e.g. risk-engine-xxxx.onrender.com
+      - { key: RISK_TRUST_PROXY, value: "1" }

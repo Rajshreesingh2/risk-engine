@@ -1,0 +1,25 @@
+# Public deployment behind Caddy (automatic HTTPS). Set DOMAIN, ADMIN_TOKEN and ACME_EMAIL in deploy/.env.
+# Not run in the environment that produced this repository; follow docs/DEPLOYMENT.md and check each step.
+services:
+  app:
+    build: ..
+    restart: unless-stopped
+    environment:
+      RISK_ADMIN_TOKEN: ${ADMIN_TOKEN:?set ADMIN_TOKEN (16+ characters)}
+      RISK_ALLOWED_HOSTS: ${DOMAIN:?set DOMAIN}
+      RISK_TRUST_PROXY: "1"
+    expose: ["8080"]
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1536m
+    pids_limit: 256
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment: { DOMAIN: ${DOMAIN}, ACME_EMAIL: ${ACME_EMAIL} }
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy_data:/data"]
+    depends_on: [app]
+volumes: { caddy_data: {} }

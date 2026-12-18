@@ -1,0 +1,15 @@
+{
+	email {$ACME_EMAIL}
+}
+{$DOMAIN} {
+	encode zstd gzip
+	# Server-sent events must not be buffered or compressed.
+	@sse path /api/stream
+	handle @sse {
+		reverse_proxy app:8080 {
+			flush_interval -1
+			header_up -Accept-Encoding
+		}
+	}
+	reverse_proxy app:8080
+}

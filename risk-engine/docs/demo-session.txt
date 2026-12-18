@@ -1,0 +1,39 @@
+Source: Simulated market data: build/sim over UDP multicast on loopback. Not a real exchange feed.
+
+1. Live risk (engine repricing 20,000 paths; delta-gamma updates in between)
+   t+0.0s                    engine connected
+   t+0.6s                    spot   36.441  value   4.1495  delta  -0.6588  gamma  0.0823  reliable    move  -0.20%  
+   t+1.2s                    spot   36.421  value   4.1678  delta  -0.6675  gamma  0.0845  UNRELIABLE  move  -0.50%  spot moved beyond the stale-risk limit
+   t+1.8s                    spot   36.586  value   4.0425  delta  -0.6491  gamma  0.0896  reliable    move  +0.19%  
+   t+2.4s                    spot   36.406  value   4.1708  delta  -0.6624  gamma  0.0821  reliable    move  -0.12%  
+   throughput 1001 updates/s; update-to-risk p50 51.2 us, p99 86.0 us, p99.9 507.9 us (this VM, last 10 s)
+
+2. A -6% price shock through the simulator, then recovery
+   t+0.00s                   spot   36.395  value   4.1620  delta  -0.6578  gamma  0.0874  reliable    move  +0.09%  
+   t+0.15s                   spot   34.248  value   5.7959  delta  -0.8517  gamma  0.0876  UNRELIABLE  move  -6.20%  spot moved beyond the stale-risk limit
+   t+0.30s                   spot   34.248  value   5.7959  delta  -0.8517  gamma  0.0876  UNRELIABLE  move  -6.20%  spot moved beyond the stale-risk limit
+   t+0.45s                   spot   34.353  value   5.7133  delta  -0.8403  gamma  0.0820  reliable    move  -0.11%  
+   t+0.60s                   spot   34.276  value   5.7884  delta  -0.8451  gamma  0.0743  reliable    move  +0.10%  
+   t+0.75s                   spot   34.276  value   5.7884  delta  -0.8451  gamma  0.0743  reliable    move  +0.10%  
+   settled                   spot   34.374  value   5.6977  delta  -0.8428  gamma  0.0876  reliable    move  +0.16%  
+
+3. Pricing job through the API (100,000 + 100,000 paths, 2 threads), compared with the tree
+   tree reference 4.4779 (5000 steps)
+   Bucketed regression      4.4715 +/- 0.0180   error -0.0064   delta -0.6959   285 ms
+   One global polynomial    4.4705 +/- 0.0183   error -0.0074   delta -0.6958   139 ms
+   Bucketed, QR solver      4.4715 +/- 0.0180   error -0.0064   delta -0.6959   280 ms
+
+4. Change the book and path count (the engine restarts)
+   PUT /api/config -> 200 {'ok': True, 'engine_restarted': True}
+   two-position book         spot   34.386  value  14.2056  delta  -2.2143  gamma  0.2375  reliable    move  +0.08%  
+      strike 36 x 1: value 2.8200  delta -0.5269  gamma +0.0820
+      strike 40 x 2: value 11.4499  delta -1.6943  gamma +0.1555
+
+5. A configuration that does not fit the memory budget is refused and rolled back
+   PUT /api/config -> 409
+   engine did not accept the configuration: memory budget: this configuration needs about 2094 MiB but the budget is 16 MiB; lower --paths, --threads or --book, or raise --memory-mb. The previous configuration was restored.
+   after rollback            engine connected
+
+6. Kill the engine process; the backend restarts it
+   just after kill           engine restarting
+   after restart             engine connected
