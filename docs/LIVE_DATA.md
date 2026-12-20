@@ -39,7 +39,10 @@ then a quiet market makes the engine report "BOTH feeds silent" and flip back an
 If no trade arrives for `--stale-seconds` (default 5), nothing is sent and the engine reports a silent feed. The
 adapter never invents prices. It reconnects with backoff (1 s up to 30 s) and keeps its sequence numbers rising
 across restarts (they start at the current time in milliseconds), so the engine does not discard a restarted feed;
-the jump is counted once as a gap.
+the jump is counted as one very large gap. If you restart only the adapter while the engine keeps running, the
+Market feed page shows a gap count in the millions (the milliseconds since the previous run). That is an artefact of
+the restart, not missing data: use Restart engine on the Configuration page (or restart the backend before the adapter)
+to reset the counters.
 
 ## Limits (say these in an interview)
 

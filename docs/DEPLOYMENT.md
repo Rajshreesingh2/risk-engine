@@ -41,7 +41,23 @@ It refuses to start (exit code 2) if the listen address is not loopback and any 
 
 ## Option B: Render
 
-Create a Blueprint from `deploy/render.yaml`. Set `RISK_ALLOWED_HOSTS` to the service's host name. Copy the generated `RISK_ADMIN_TOKEN` from the dashboard. Render sets `PORT`, terminates HTTPS and uses `/healthz` as the health check.
+Not deployed from the environment that produced this repository; the first build may need fixes, so read the build log.
+
+1. Push the repository to GitHub. Create a Render account (sign in with GitHub).
+2. New > Web Service > pick the repository. Runtime: **Docker** (Render finds the `Dockerfile` at the repository root). Instance type: **Free** (or Starter for a steady demo).
+3. Environment variables: `RISK_ADMIN_TOKEN` = a long random value (at least 16 characters; generate one with
+   `python3 -c "import secrets; print(secrets.token_urlsafe(24))"`) and `RISK_TRUST_PROXY` = `1`. Keep the token; it is the admin sign-in.
+   `RISK_ALLOWED_HOSTS` is filled in from `RENDER_EXTERNAL_HOSTNAME`, which Render sets; set it yourself only for a custom domain.
+4. Advanced > Health check path: `/healthz`. Create the service and wait for the Docker build (several minutes: C++ build, then npm).
+5. Open the `https://...onrender.com` address. Without the token you are a read-only viewer; sign in with the token for full control.
+
+`deploy/render.yaml` describes the same service as a Render Blueprint if you prefer that route (select it in the Blueprint settings; it is not at the repository root).
+
+Free-instance limits (from Render's documentation, checked December 2026; check the current page): the service spins down after 15 minutes
+without traffic and takes about a minute to wake, the filesystem is ephemeral, there is one instance, and instance hours are capped per month.
+Render's page does not state the memory or CPU of a free instance. The engine's planned memory is about 35 MiB, but a small shared CPU
+will make repricing slower than on your laptop; viewer pricing jobs are capped (see SECURITY.md) for that reason. The public demo runs the
+built-in simulator; the live crypto adapter is not started in the container.
 
 ## Option C: Fly.io
 

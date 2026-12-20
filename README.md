@@ -87,6 +87,11 @@ How it is wired:
 - API: `docs/API.md`. Benchmark method: `docs/BENCHMARKS.md` and `scripts/benchmark.py` (no performance claims are made from the development VM).
 - Tests: `ctest --test-dir build` (C++ incl. thread-cap and worst-case memory tests); `python3 -m unittest backend.tests.test_units backend.tests.test_stack backend.tests.test_security backend.tests.test_transactions backend.tests.test_telemetry backend.tests.test_live_feed`; `cd web && npm test`; browser tests `python3 -m unittest web.e2e.test_browser` (needs `pip install playwright && playwright install chromium` and a built `web/dist`).
 
+## Streamlit version (pricing and validation only)
+
+`streamlit_app.py` runs the pricing, Greeks check, sensitivity and scenario analysis from the real C++ pricer in a Streamlit app. It has no live engine.
+See [docs/STREAMLIT.md](docs/STREAMLIT.md).
+
 ## Live BTC/ETH prices (optional)
 
 By default the engine is fed by a simulator. `scripts/live_feed.py` feeds it real trades from a public exchange
@@ -216,4 +221,3 @@ reach the boundary, so the fit there is extrapolating and the first date finds n
 
 Website limits: the backend has no login and refuses to listen beyond localhost; the simulated feed is not market data;
 the website, the CI `web` job and ARM runs have not been run on GitHub; screenshot numbers come from a shared 2-CPU VM.
-[![ci](https://github.com/Rajshreesingh2/risk-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/Rajshreesingh2/risk-engine/actions/workflows/ci.yml)

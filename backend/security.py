@@ -73,6 +73,8 @@ class Settings:
     def from_env(cls, host: str, port: int, env=os.environ) -> "Settings":
         token = env.get("RISK_ADMIN_TOKEN") or None
         hosts = {h.strip().lower() for h in env.get("RISK_ALLOWED_HOSTS", "").split(",") if h.strip()}
+        if not hosts and env.get("RENDER_EXTERNAL_HOSTNAME"):      # set by the Render platform itself, so a Render deploy needs no second step
+            hosts = {env["RENDER_EXTERNAL_HOSTNAME"].strip().lower()}
         flag = lambda k: env.get(k, "").lower() in ("1", "true", "yes")
         return cls(host=env.get("RISK_HOST", host), port=int(env.get("PORT", env.get("RISK_PORT", port))), admin_token=token,
                    allowed_hosts=hosts, trust_proxy=flag("RISK_TRUST_PROXY"), public_sim=flag("RISK_PUBLIC_SIM"),

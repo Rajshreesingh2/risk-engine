@@ -24,6 +24,15 @@ def start(port, env_extra, args=()):
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+class PlatformHostName(unittest.TestCase):
+    def test_render_host_name_is_used_only_when_none_is_configured(self):
+        from backend.security import Settings
+        env = {"RENDER_EXTERNAL_HOSTNAME": "Risk-Engine-ab12.onrender.com", "RISK_ADMIN_TOKEN": TOKEN, "RISK_HOST": "0.0.0.0"}
+        self.assertEqual(Settings.from_env("127.0.0.1", 8080, env).allowed_hosts, {"risk-engine-ab12.onrender.com"})
+        self.assertEqual(Settings.from_env("127.0.0.1", 8080, {**env, "RISK_ALLOWED_HOSTS": "mine.example"}).allowed_hosts, {"mine.example"})
+        self.assertEqual(Settings.from_env("127.0.0.1", 8080, {"RISK_ADMIN_TOKEN": TOKEN}).allowed_hosts, set())
+
+
 class Startup(unittest.TestCase):
     def test_refuses_unsafe_public_settings(self):
         for env, args in (({}, ["--host", "0.0.0.0"]),                                        # no token, no host names

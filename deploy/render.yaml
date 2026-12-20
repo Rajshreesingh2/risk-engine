@@ -6,8 +6,8 @@ services:
     runtime: docker
     dockerfilePath: ./Dockerfile
     healthCheckPath: /healthz
-    plan: starter
+    plan: free                 # free instances sleep after 15 minutes without traffic and have little CPU; use starter for a steady demo
     envVars:
       - { key: RISK_ADMIN_TOKEN, generateValue: true }
-      - { key: RISK_ALLOWED_HOSTS, sync: false }   # set to your service host name, e.g. risk-engine-xxxx.onrender.com
+      # RISK_ALLOWED_HOSTS is taken from RENDER_EXTERNAL_HOSTNAME (set by Render); set RISK_ALLOWED_HOSTS yourself only for a custom domain
       - { key: RISK_TRUST_PROXY, value: "1" }

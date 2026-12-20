@@ -46,3 +46,12 @@ jobs:
       - run: cd web && npm ci && npm run typecheck && npm test && npm run build
       - run: python3 -m pip install playwright && python3 -m playwright install --with-deps chromium
       - run: python3 -m unittest web.e2e.test_browser -v
+
+  # Streamlit app: compiles the pricer itself (as it would on Streamlit's hosting) and runs every tab.
+  streamlit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install -r requirements.txt
+      - run: python3 -m unittest backend.tests.test_streamlit_app -v
