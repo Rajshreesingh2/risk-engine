@@ -45,7 +45,7 @@ Not deployed from the environment that produced this repository; the first build
 
 1. Push the repository to GitHub. Create a Render account (sign in with GitHub).
 2. New > Web Service > pick the repository. Runtime: **Docker** (Render finds the `Dockerfile` at the repository root). Instance type: **Free** (or Starter for a steady demo).
-3. Environment variables: `RISK_ADMIN_TOKEN` = a long random value (at least 16 characters; generate one with
+3. Environment variables (add `RISK_LIVE_FEED` = `coinbase` to stream real BTC prices into the public site instead of the simulator; `RISK_LIVE_ASSET` = `eth` for ETH; see "Live prices in the container" below): `RISK_ADMIN_TOKEN` = a long random value (at least 16 characters; generate one with
    `python3 -c "import secrets; print(secrets.token_urlsafe(24))"`) and `RISK_TRUST_PROXY` = `1`. Keep the token; it is the admin sign-in.
    `RISK_ALLOWED_HOSTS` is filled in from `RENDER_EXTERNAL_HOSTNAME`, which Render sets; set it yourself only for a custom domain.
 4. Advanced > Health check path: `/healthz`. Create the service and wait for the Docker build (several minutes: C++ build, then npm).
@@ -56,8 +56,8 @@ Not deployed from the environment that produced this repository; the first build
 Free-instance limits (from Render's documentation, checked December 2026; check the current page): the service spins down after 15 minutes
 without traffic and takes about a minute to wake, the filesystem is ephemeral, there is one instance, and instance hours are capped per month.
 Render's page does not state the memory or CPU of a free instance. The engine's planned memory is about 35 MiB, but a small shared CPU
-will make repricing slower than on your laptop; viewer pricing jobs are capped (see SECURITY.md) for that reason. The public demo runs the
-built-in simulator; the live crypto adapter is not started in the container.
+will make repricing slower than on your laptop; viewer pricing jobs are capped (see SECURITY.md) for that reason. Without `RISK_LIVE_FEED` the public demo runs the
+built-in simulator.
 
 ## Option C: Fly.io
 
@@ -83,3 +83,15 @@ built-in simulator; the live crypto adapter is not started in the container.
 9. Record a short screen capture and take screenshots of the deployed pages.
 
 Only after step 9 is the deployment verified. Until then it is configuration, not a running service.
+
+## Live prices in the container
+
+The container starts `scripts/run_public.py`. With `RISK_LIVE_FEED` empty it just runs the backend and its simulator. With `RISK_LIVE_FEED=coinbase`
+(or `binance`) it runs the backend without the simulator and `scripts/live_feed.py` as a supervised child, feeding real BTC (or ETH with
+`RISK_LIVE_ASSET=eth`) trades to the engine over loopback multicast. Use `coinbase` on US-hosted platforms: Binance refuses US addresses.
+`RISK_LIVE_REBASE` (default 40) scales the price so the default book is at the money, and the website says the data is external; the spot it
+shows is a rebased level, not the dollar price. See LIVE_DATA.md for what is real (the traded price) and what is not (volatility is an estimate, the rate is a constant).
+
+Tested locally with a fake exchange (`backend/tests/test_run_public.py`): the engine receives the feed and stopping the launcher stops every process. Not tested:
+the container on Render, Coinbase's real servers, and loopback multicast inside Render's network. If the site shows a silent feed, check the Render log for the
+`live_feed` lines and for `disconnected` errors.

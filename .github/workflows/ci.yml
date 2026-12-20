@@ -42,7 +42,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: cmake -S . -B build && cmake --build build -j
-      - run: python3 -m unittest backend.tests.test_units backend.tests.test_stack backend.tests.test_security backend.tests.test_transactions backend.tests.test_telemetry backend.tests.test_live_feed -v
+      - run: python3 -m unittest backend.tests.test_units backend.tests.test_stack backend.tests.test_security backend.tests.test_transactions backend.tests.test_telemetry backend.tests.test_live_feed backend.tests.test_run_public -v
       - run: cd web && npm ci && npm run typecheck && npm test && npm run build
       - run: python3 -m pip install playwright && python3 -m playwright install --with-deps chromium
       - run: python3 -m unittest web.e2e.test_browser -v

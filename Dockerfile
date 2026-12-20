@@ -23,9 +23,11 @@ WORKDIR /app
 COPY --from=cpp /src/build/engine /src/build/sim /src/build/price /app/build/
 COPY --from=web /web/dist /app/web/dist
 COPY backend /app/backend
+COPY scripts/run_public.py scripts/live_feed.py /app/scripts/
 USER risk
 ENV RISK_HOST=0.0.0.0 PORT=8080 PYTHONUNBUFFERED=1
 EXPOSE 8080
 # RISK_ADMIN_TOKEN and RISK_ALLOWED_HOSTS are required when RISK_HOST is not loopback; the server refuses to start without them.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD python3 -c "import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/healthz',timeout=4).status==200 else 1)"
-CMD ["python3", "-m", "backend"]
+# Starts the backend; with RISK_LIVE_FEED=coinbase (or binance) it also starts the live BTC/ETH price feed instead of the simulator.
+CMD ["python3", "scripts/run_public.py"]

@@ -11,3 +11,4 @@ services:
       - { key: RISK_ADMIN_TOKEN, generateValue: true }
       # RISK_ALLOWED_HOSTS is taken from RENDER_EXTERNAL_HOSTNAME (set by Render); set RISK_ALLOWED_HOSTS yourself only for a custom domain
       - { key: RISK_TRUST_PROXY, value: "1" }
+      - { key: RISK_LIVE_FEED, value: coinbase }     # real BTC trades (Coinbase works from US servers; Binance does not); remove for the built-in simulator
