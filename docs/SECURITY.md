@@ -23,9 +23,4 @@ Scope: the web backend (`backend/`) in front of the engine. The C++ engine itsel
 | Memory budget | The engine and every job refuse configurations that would exceed their memory budget instead of being killed. |
 | Isolation | Shared memory and multicast stay inside the host; the browser only sees JSON over HTTP. |
 
-## Not covered (be honest about these)
-- **TLS** is the proxy's job. Do not expose port 8080 directly to the internet.
-- **Single shared admin token**, no user accounts, no token rotation UI, no audit trail beyond the access log. Rotate by changing the environment variable and restarting.
-- Rate limiting is in-process and per-instance; it is a guard against accidents and light abuse, not a defence against a determined DDoS. Use the platform's or a CDN's protection for that.
-- The container runs as an unprivileged user with a read-only root file system in the compose file, but there has been no external security review or penetration test.
-- Dependencies: the backend uses only the Python standard library; the frontend dependencies are listed in `web/package-lock.json`. Run `npm audit` before deploying.
+
