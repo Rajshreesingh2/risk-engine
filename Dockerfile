@@ -17,7 +17,7 @@ COPY web/ ./
 RUN npm run build
 
 FROM ubuntu:24.04
-RUN apt-get update && apt-get install -y --no-install-recommends python3 libstdc++6 && rm -rf /var/lib/apt/lists/* \
+RUN apt-get update && apt-get install -y --no-install-recommends python3 libstdc++6 ca-certificates && rm -rf /var/lib/apt/lists/* \
     && useradd --system --create-home --uid 10001 risk
 WORKDIR /app
 COPY --from=cpp /src/build/engine /src/build/sim /src/build/price /app/build/

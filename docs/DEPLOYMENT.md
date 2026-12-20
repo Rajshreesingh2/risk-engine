@@ -95,3 +95,6 @@ shows is a rebased level, not the dollar price. See LIVE_DATA.md for what is rea
 Tested locally with a fake exchange (`backend/tests/test_run_public.py`): the engine receives the feed and stopping the launcher stops every process. Not tested:
 the container on Render, Coinbase's real servers, and loopback multicast inside Render's network. If the site shows a silent feed, check the Render log for the
 `live_feed` lines and for `disconnected` errors.
+
+Found on the first Render deploy: the slim runtime image had no CA certificates, so the live feed's TLS connection failed with
+`CERTIFICATE_VERIFY_FAILED` and the site showed no data. The Dockerfile now installs `ca-certificates`.
