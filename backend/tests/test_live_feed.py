@@ -157,6 +157,14 @@ class FakeExchange(threading.Thread):
         self.srv.close()
 
 
+def next_text(ws):
+    """recv_text returns None after a ping or pong; skip those."""
+    while True:
+        t = ws.recv_text()
+        if t is not None:
+            return t
+
+
 class WebSocketClient(unittest.TestCase):
     def connect(self, script):
         ex = FakeExchange(script)
@@ -178,11 +186,11 @@ class WebSocketClient(unittest.TestCase):
             ex.received.append(conn.recv(64))
 
         ex_ws = self.connect(script)
-        self.assertEqual(ex_ws.recv_text(), "one")
-        self.assertEqual(ex_ws.recv_text(), "fragme")
-        self.assertEqual(ex_ws.recv_text(), long_text)
+        self.assertEqual(next_text(ex_ws), "one")
+        self.assertEqual(next_text(ex_ws), "fragme")
+        self.assertEqual(next_text(ex_ws), long_text)
         with self.assertRaises(lf.WebSocketError):
-            ex_ws.recv_text()
+            next_text(ex_ws)
 
     def test_pong_is_masked_and_echoes_the_ping(self):
         got = []
@@ -193,6 +201,7 @@ class WebSocketClient(unittest.TestCase):
             got.append(conn.recv(64))
 
         ws = self.connect(script)
+        self.assertIsNone(ws.recv_text())                                        # the ping is answered and control returns
         self.assertEqual(ws.recv_text(), "after")
         time.sleep(0.6)
         frame = got[0]
@@ -217,12 +226,19 @@ class WebSocketClient(unittest.TestCase):
         with self.assertRaises(lf.WebSocketError):
             lf.WebSocket(f"ws://127.0.0.1:{srv.getsockname()[1]}/", timeout=3)
 
+    def test_a_ping_in_the_middle_of_a_fragmented_message_does_not_lose_it(self):
+        def script(conn, ex):
+            conn.sendall(bytes([0x01, 3]) + b"fra" + bytes([0x89, 0]) + bytes([0x80, 3]) + b"gme")
+            time.sleep(0.3)
+        ws = self.connect(script)
+        self.assertEqual(next_text(ws), "fragme")
+
     def test_refuses_an_oversized_frame(self):
         def script(conn, ex):
             conn.sendall(bytes([0x81, 127]) + struct.pack(">Q", 1 << 40))
             time.sleep(0.3)
         with self.assertRaises(lf.WebSocketError):
-            self.connect(script).recv_text()
+            next_text(self.connect(script))
 
 
 class EndToEnd(unittest.TestCase):
@@ -286,7 +302,9 @@ class EndToEnd(unittest.TestCase):
             t.join(timeout=8)
         a, b = early
         self.assertGreater(len(a), 20)
-        self.assertEqual(a, b)                               # same bytes, same sequence numbers on A and B
+        n = min(len(a), len(b))                              # the two sockets are read in turn, so one may hold a packet more
+        self.assertLessEqual(abs(len(a) - len(b)), 1)
+        self.assertEqual(a[:n], b[:n])                       # same bytes, same sequence numbers on A and B
         seqs, spots = [], []
         for data in a:
             self.assertEqual(len(data), 40)
@@ -298,6 +316,46 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(seqs, sorted(set(seqs)))            # strictly rising
         self.assertAlmostEqual(spots[0], 40.0, delta=0.01)   # rebased: first price maps to the level asked for
         self.assertEqual(late, [[], []])                     # no trades for a while: nothing sent
+
+    def test_quiet_market_repeats_the_last_price_then_stops(self):
+        self.PORT = 32421
+
+        def script(conn, ex):
+            conn.sendall(text_frame(json.dumps({"e": "trade", "p": "100.00"})))    # one trade, then nothing at all
+            time.sleep(6)
+
+        ex = FakeExchange(script)
+        self.addCleanup(ex.close)
+        socks = self.receivers()
+        import contextlib
+        import io
+        buf = io.StringIO()
+        t = threading.Thread(target=lambda: lf.main([
+            "--url", f"ws://127.0.0.1:{ex.port}/", "--port", str(self.PORT), "--heartbeat-ms", "200",
+            "--stale-seconds", "1.5", "--max-seconds", "6"]), daemon=True)
+        with contextlib.redirect_stdout(buf):
+            t.start()
+            first = self.collect(socks, 1.3)                  # inside the stale window
+            time.sleep(1.0)
+            for s in socks:
+                s.settimeout(0.05)
+                try:
+                    while True:
+                        s.recv(2048)
+                except socket.timeout:
+                    pass
+            later = self.collect(socks, 1.2)                  # well past it
+            t.join(timeout=8)
+        a, b = first
+        self.assertGreaterEqual(len(a), 4)                    # the one trade plus repeats, so the feed never looks dead
+        n = min(len(a), len(b))
+        self.assertLessEqual(abs(len(a) - len(b)), 1)
+        self.assertEqual(a[:n], b[:n])
+        decoded = [struct.unpack("=IIQddd", d) for d in a]
+        self.assertEqual({d[3] for d in decoded}, {100.0})    # the same real price every time
+        seqs = [d[2] for d in decoded]
+        self.assertEqual(seqs, sorted(set(seqs)))
+        self.assertEqual(later, [[], []])                     # after the stale window: silence, nothing made up
 
 
 if __name__ == "__main__":

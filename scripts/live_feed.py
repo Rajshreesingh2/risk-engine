@@ -15,7 +15,9 @@ What is real and what is not (the website says the same):
             volatility and is not a market quote.  It is recomputed once a minute and rounded to 0.01 so the
             engine does not treat every tick as a volatility change (which would mark the risk stale).
   * rate  - a constant you pass with --rate.  Not a market quote.
-  * No trade for --stale-seconds: nothing is sent, so the engine reports a silent feed.  Nothing is invented.
+  * Quiet market: the last traded price is repeated every --heartbeat-ms (new sequence number, same price), because the
+            engine calls a feed silent after 500 ms.  Repeats stop after --stale-seconds without a trade; from then on
+            nothing is sent and the engine reports a silent feed.  No price is ever made up.
 
 Latency here is dominated by the internet and this Python process.  It says nothing about the engine.
 The packet layout is host byte order, exactly as in include/market.hpp.
@@ -26,6 +28,7 @@ import hashlib
 import json
 import math
 import os
+import select
 import socket
 import ssl
 import struct
@@ -154,6 +157,7 @@ class WebSocket:
             raw = ssl.create_default_context().wrap_socket(raw, server_hostname=u.hostname)
         self.sock = raw
         self.buf = b""
+        self._partial = None                                   # a fragmented message in progress
         try:
             self._handshake(u)
         except BaseException:
@@ -205,9 +209,10 @@ class WebSocket:
     def send_text(self, text: str) -> None:
         self._send_frame(0x1, text.encode())
 
-    def recv_text(self) -> str:
-        """The next complete text message.  Answers pings, raises on close or a protocol violation."""
-        message, opcode0 = b"", None
+    def recv_text(self):
+        """The next complete text message, or None if the frame was a ping or pong (answered here).
+        Returning on control frames lets the caller keep sending while the exchange is quiet.
+        Raises on close or a protocol violation."""
         while True:
             b1, b2 = self._read(2)
             fin, opcode = bool(b1 & 0x80), b1 & 0x0F
@@ -226,26 +231,36 @@ class WebSocket:
                 payload = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
             if opcode == 0x9:                                  # ping: answer with the same bytes
                 self._send_frame(0xA, payload)
+                return None
             elif opcode == 0xA:
-                pass
+                return None
             elif opcode == 0x8:
                 raise WebSocketError("server closed the connection")
             elif opcode in (0x1, 0x0):
                 if opcode == 0x1:
-                    message, opcode0 = payload, 0x1
-                elif opcode0 is None:
+                    self._partial = payload
+                elif self._partial is None:
                     raise WebSocketError("continuation without a start")
                 else:
-                    message += payload
-                if len(message) > self.MAX_MESSAGE:
+                    self._partial += payload
+                if len(self._partial) > self.MAX_MESSAGE:
                     raise WebSocketError("message too large")
                 if fin:
+                    message, self._partial = self._partial, None
                     return message.decode("utf-8", "replace")
             else:
                 raise WebSocketError(f"unsupported opcode {opcode}")
 
     def settimeout(self, t) -> None:
         self.sock.settimeout(t)
+
+    def readable(self, wait: float) -> bool:
+        """True if a message may be waiting.  Waits at most `wait` seconds and never reads, so a frame is never cut in half."""
+        if self.buf:
+            return True
+        if isinstance(self.sock, ssl.SSLSocket) and self.sock.pending():
+            return True
+        return bool(select.select([self.sock], [], [], wait)[0])
 
     def close(self) -> None:
         try:
@@ -298,7 +313,10 @@ def stream(args, symbol: str, url: str, sender: Sender) -> int:
     vol = VolEstimator(initial=args.vol_init)
     seq = int(time.time() * 1000)                              # keeps rising across restarts; the engine drops old numbers
     factor = None                                              # set from the first price when --rebase is used
-    last_price = last_trade = pending = None
+    last_price = last_trade = latest = None
+    pending = False                                            # a trade arrived that has not been sent yet
+    heartbeat_s = args.heartbeat_ms / 1000.0
+    heartbeats = 0
     last_send = last_status = 0.0
     reconnects = trades = 0
     started, backoff, min_gap = time.time(), 1.0, 1.0 / args.max_rate
@@ -310,17 +328,14 @@ def stream(args, symbol: str, url: str, sender: Sender) -> int:
             msg = subscribe_message(args.source, symbol)
             if msg:
                 ws.send_text(msg)
-            ws.settimeout(1.0)
+            ws.settimeout(10.0)                                # a half-received frame that stalls this long means a dead connection
             backoff, silent_since = 1.0, time.time()
             status_line(event="connected")
             while True:
                 now = time.time()
                 if args.max_seconds and now - started > args.max_seconds:
                     return 0
-                try:
-                    text = ws.recv_text()
-                except socket.timeout:
-                    text = None
+                text = ws.recv_text() if ws.readable(0.02) else None
                 if text is not None:
                     silent_since = now
                     price = parse_price(args.source, text)
@@ -330,19 +345,21 @@ def stream(args, symbol: str, url: str, sender: Sender) -> int:
                         vol.on_price(price, now)
                         if args.rebase and factor is None:
                             factor = args.rebase / price      # fixed for the whole run
-                        pending = price * (factor or 1.0)
+                        latest, pending = price * (factor or 1.0), True
                 elif now - silent_since > args.reconnect_after:
                     raise WebSocketError(f"no data for {args.reconnect_after:g} s")
                 fresh = last_trade is not None and now - last_trade <= args.stale_seconds
-                if pending is not None and fresh and now - last_send >= min_gap:
+                due = (pending and now - last_send >= min_gap) or (heartbeat_s > 0 and now - last_send >= heartbeat_s)
+                if latest is not None and fresh and due:
                     seq += 1
-                    sender.send(encode_packet(seq, pending, vol.value(now), args.rate))
-                    pending, last_send = None, now
+                    heartbeats += 0 if pending else 1          # nothing new to say: this repeats the last traded price
+                    sender.send(encode_packet(seq, latest, vol.value(now), args.rate))
+                    pending, last_send = False, now
                 if now - last_status >= 2.0:
                     status_line(event="status", source=args.source, symbol=symbol, last_price=last_price,
                                 sent_spot=None if last_price is None else last_price * (factor or 1.0),
                                 vol=vol.published, rate=args.rate, trades=trades, packets=sender.sent // 2,
-                                send_errors=sender.errors, reconnects=reconnects,
+                                send_errors=sender.errors, repeats=heartbeats, reconnects=reconnects,
                                 trade_age_s=None if last_trade is None else round(now - last_trade, 1),
                                 rebased=bool(args.rebase), feed_fresh=fresh)
                     last_status = now
@@ -364,6 +381,9 @@ def main(argv=None) -> int:
     ap.add_argument("--rate", type=float, default=0.05, help="risk-free rate sent to the engine; a constant you choose (default 0.05)")
     ap.add_argument("--vol-init", type=float, default=0.6, help="volatility used until %d seconds of trades have been seen (default 0.6)" % 120)
     ap.add_argument("--max-rate", type=float, default=20.0, help="at most this many updates per second; the latest price wins (default 20)")
+    ap.add_argument("--heartbeat-ms", type=float, default=250.0,
+                    help="while the last trade is still fresh, repeat the last traded price this often when the market is quiet, so the "
+                         "engine (which calls a feed silent after 500 ms) can tell a quiet market from a dead feed; 0 turns it off (default 250)")
     ap.add_argument("--stale-seconds", type=float, default=5.0, help="send nothing if the last trade is older than this (default 5)")
     ap.add_argument("--reconnect-after", type=float, default=15.0, help="reconnect if the server sends nothing for this long (default 15)")
     ap.add_argument("--rebase", type=float, default=0.0, metavar="LEVEL",
@@ -379,6 +399,8 @@ def main(argv=None) -> int:
         ap.error("--rate must be between -0.5 and 0.5")
     if not (0.01 <= args.vol_init <= 2.0):
         ap.error("--vol-init must be between 0.01 and 2")
+    if not (args.heartbeat_ms == 0 or 20 <= args.heartbeat_ms <= 450):
+        ap.error("--heartbeat-ms must be 0 (off) or between 20 and 450; the engine calls a feed silent after 500")
     if not (0 < args.max_rate <= 1000):
         ap.error("--max-rate must be between 0 and 1000")
     if not (1 <= args.port <= 65534):

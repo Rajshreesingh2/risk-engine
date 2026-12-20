@@ -99,9 +99,15 @@ export default function Configuration() {
         <div className="actions"><button className="btn secondary" disabled={book.length >= 50} onClick={() => setBook([...book, { strike: "40", quantity: "1" }])}>Add position</button>
           {bookBad && <span className="neg">Each position needs a strike above 0 and a non-zero quantity. At most 50 positions.</span>}</div>
       </Section>
+      {status.source.kind === "external" ? (
+        <Section title="Market data" note="This backend did not start the simulator">
+          <p className="note-text">The engine is reading an external feed (for example scripts/live_feed.py), so there are no simulator settings to change here. Volatility and the interest rate come from the program sending the feed.</p>
+        </Section>
+      ) : (
       <Section title="Simulated market data" note="Applied to the running simulator without restarting the engine">
         <div className="form-grid">{SIM_KEYS.map(([k, label, hint]) => <NumberField key={k} id={`s-${k}`} label={label} hint={hint} value={sim[k]} onChange={(v) => setSim({ ...sim, [k]: v })} limit={limits.sim[k]} />)}</div>
       </Section>
+      )}
       <div className="actions" style={{ marginTop: 28 }}>
         <button className="btn" disabled={!isAdmin || busy || !valid} onClick={apply}>{busy ? "Applying" : "Apply changes"}</button>
         <button className="btn secondary" disabled={busy} onClick={() => { load(); setResult(null); }}>Discard edits</button>

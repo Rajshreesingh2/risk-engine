@@ -30,6 +30,12 @@ Configuration page (BTC near 90,000 would make a strike-40 put worthless).
 Volatility is refreshed once a minute on purpose: the engine marks its risk stale when volatility changes, so a
 value that moved on every tick would keep it permanently stale. Until 120 seconds of data exist, `--vol-init` is used.
 
+The engine calls a feed silent after 500 ms without a packet, but a real market can be quiet for longer than that.
+So while the last trade is still fresh, the adapter repeats the last traded price every `--heartbeat-ms` (default
+250, new sequence number, same price). The status line counts these as `repeats`, and the website's "market updates"
+counters include them, so they can be higher than the exchange's trade rate. `--heartbeat-ms 0` turns this off, and
+then a quiet market makes the engine report "BOTH feeds silent" and flip back and forth.
+
 If no trade arrives for `--stale-seconds` (default 5), nothing is sent and the engine reports a silent feed. The
 adapter never invents prices. It reconnects with backoff (1 s up to 30 s) and keeps its sequence numbers rising
 across restarts (they start at the current time in milliseconds), so the engine does not discard a restarted feed;
@@ -44,9 +50,9 @@ the jump is counted once as a gap.
 
 ## Tested, and not tested
 
-Tested (`backend/tests/test_live_feed.py`, 15 tests, no internet): message parsing, the packet layout, volatility
+Tested (`backend/tests/test_live_feed.py`, 19 tests, no internet): message parsing, the packet layout, volatility
 estimate recovering a known value, websocket framing (RFC 6455 key example, ping/pong, fragments, long and
-oversized frames, bad handshake), and fake exchange to multicast packets on both feeds, including silence.
+oversized frames, pings between fragments, bad handshake), and fake exchange to multicast packets on both feeds, including repeats in a quiet market and silence after the stale window.
 Also checked by hand: the real C++ engine received the packets from a mock exchange built on the separate
 `websockets` library, with zero gaps, and recovered after the mock was killed and restarted.
 
